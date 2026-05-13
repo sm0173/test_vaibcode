@@ -1,20 +1,24 @@
 """
 finish_submission.py — один прогон до сдачи:
 
-1) Бэкап companies_enriched.csv
-2) Очистка заведомо битых URL в колонке «Сайт»
-3) Добор email (collect_companies.py) по пустым строкам
-4) Добор персонализации (personalization.py, Groq), без дублирующей выгрузки в Sheets
-5) Загрузка в Google Sheets + лист с цепочкой писем (upload_to_sheets.py)
+1) Бэкап companies_enriched.csv (можно отключить)
+2) Очистка заведомо битых URL в колонке «Сайт» (можно пропустить)
+3) Добор email — collect_companies.py (можно пропустить: --skip-collect)
+4) Добор персонализации — personalization.py (можно пропустить: --skip-personalization)
+5) Загрузка в Google Sheets + цепочка писем — upload_to_sheets.py
 
 Запуск из папки scripts:
-  python finish_submission.py
+  python finish_submission.py                    # всё подряд
+  python finish_submission.py --only-upload    # только залить CSV в таблицу (без парсинга)
+  python finish_submission.py --skip-collect   # без повторного поиска email
+  python finish_submission.py --skip-collect --skip-personalization --no-backup
 
-Требуется .env с GROQ_API_KEY, SPREADSHEET_ID, GOOGLE_SERVICE_ACCOUNT_JSON.
+Требуется .env: для шагов 3–4 — GROQ_API_KEY; для шага 5 — SPREADSHEET_ID + JSON сервисного аккаунта.
 """
 
 from __future__ import annotations
 
+import argparse
 import shutil
 import subprocess
 import sys
@@ -79,56 +83,71 @@ def run(cmd: list[str]) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Пайплайн: sanitize → email → persona → Sheets")
+    parser.add_argument(
+        "--only-upload",
+        action="store_true",
+        help="Только upload_to_sheets (без бэкапа, sanitize, collect, personalization)",
+    )
+    parser.add_argument("--skip-collect", action="store_true", help="Не запускать поиск email на сайтах")
+    parser.add_argument(
+        "--skip-personalization",
+        action="store_true",
+        help="Не запускать персонализацию через Groq",
+    )
+    parser.add_argument("--skip-sanitize", action="store_true", help="Не чистить битые URL в CSV")
+    parser.add_argument("--no-backup", action="store_true", help="Не делать копию companies_enriched.backup.csv")
+    args = parser.parse_args()
+
     if not CSV_ENRICHED.is_file():
         raise SystemExit(f"[ERROR] Сначала нужен {CSV_ENRICHED}")
 
-    backup = DATA / "companies_enriched.backup.csv"
-    shutil.copy2(CSV_ENRICHED, backup)
-    print(f"[backup] {backup}")
+    if args.only_upload:
+        print("[mode] only-upload — парсинг и LLM не запускаются")
+    else:
+        if not args.no_backup:
+            backup = DATA / "companies_enriched.backup.csv"
+            shutil.copy2(CSV_ENRICHED, backup)
+            print(f"[backup] {backup}")
 
-    sanitize_sites()
+        if not args.skip_sanitize:
+            sanitize_sites()
+        else:
+            print("[skip] sanitize URL")
 
-CSV_REL = "../data/companies_enriched.csv"
-EMAIL_REL = "../email_sequence.md"
+        if not args.skip_collect:
+            run(
+                [
+                    PY,
+                    str(SCRIPTS / "collect_companies.py"),
+                    "--input",
+                    CSV_REL,
+                    "--output",
+                    CSV_REL,
+                    "--no-push-sheets",
+                ]
+            )
+        else:
+            print("[skip] collect_companies (поиск email)")
 
-
-def main() -> None:
-    if not CSV_ENRICHED.is_file():
-        raise SystemExit(f"[ERROR] Сначала нужен {CSV_ENRICHED}")
-
-    backup = DATA / "companies_enriched.backup.csv"
-    shutil.copy2(CSV_ENRICHED, backup)
-    print(f"[backup] {backup}")
-
-    sanitize_sites()
-
-    run(
-        [
-            PY,
-            str(SCRIPTS / "collect_companies.py"),
-            "--input",
-            CSV_REL,
-            "--output",
-            CSV_REL,
-            "--no-push-sheets",
-        ]
-    )
-
-    run(
-        [
-            PY,
-            str(SCRIPTS / "personalization.py"),
-            "--source",
-            "csv",
-            "--input",
-            CSV_REL,
-            "--output",
-            CSV_REL,
-            "--api-delay",
-            "3.5",
-            "--no-push-sheets",
-        ]
-    )
+        if not args.skip_personalization:
+            run(
+                [
+                    PY,
+                    str(SCRIPTS / "personalization.py"),
+                    "--source",
+                    "csv",
+                    "--input",
+                    CSV_REL,
+                    "--output",
+                    CSV_REL,
+                    "--api-delay",
+                    "3.5",
+                    "--no-push-sheets",
+                ]
+            )
+        else:
+            print("[skip] personalization (Groq)")
 
     cmd_upload = [
         PY,

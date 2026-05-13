@@ -29,6 +29,11 @@
    ```bash
    python finish_submission.py
    ```
+   Если парсинг email и Groq уже делали — **только залить таблицу** (без повторного парсинга):
+   ```bash
+   python finish_submission.py --only-upload
+   ```
+   Либо точечно: `--skip-collect`, `--skip-personalization`, `--skip-sanitize`, `--no-backup`.
 7. Только залить уже готовый CSV в таблицу:
    ```bash
    python upload_to_sheets.py --input ../data/companies_enriched.csv --emails-md ../email_sequence.md
