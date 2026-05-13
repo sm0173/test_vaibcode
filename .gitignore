@@ -1,0 +1,8 @@
+# Секреты и ключи
+scripts/.env
+scripts/*.json
+!scripts/.env.example
+
+# Локальные базы (не публикуй персональные данные в открытый репозиторий)
+data/*.csv
+data/*.backup.csv
